@@ -10,23 +10,17 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run tauri build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CheckpointAnomalies-windows
-          path: src-tauri/target/release/bundle/nsis/*.exe
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+          - platform: macos-latest
+            args: ''
 
-  build-macos:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,8 +28,13 @@ jobs:
           node-version: 20
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
-      - run: npm run tauri build
-      - uses: actions/upload-artifact@v4
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: CheckpointAnomalies-macos
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          tagName: app-v__VERSION__
+          releaseName: 'Checkpoint Anomalies v__VERSION__'
+          releaseBody: 'Downloads for Windows (.exe) and macOS (.dmg).'
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
