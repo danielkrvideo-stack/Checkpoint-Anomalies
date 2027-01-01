@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Checkpoint: Anomalies",
+  "productName": "Checkpoint Anomalies",
   "version": "0.1.0",
   "identifier": "fi.zetazee.checkpointanomalies",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Checkpoint: Anomalies",
+        "title": "Checkpoint Anomalies",
         "width": 800,
         "height": 600
       }
