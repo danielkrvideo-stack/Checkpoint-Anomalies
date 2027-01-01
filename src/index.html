@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>КПП: Проверка на Аномалии</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #121417;
+            --panel-bg: #1e2227;
+            --panel-border: #323842;
+            --accent-green: #2ea043;
+            --accent-red: #da3633;
+            --accent-blue: #2f81f7;
+            --accent-yellow: #d29922;
+            --text-main: #e6edf3;
+            --text-muted: #8b949e;
+            --paper-bg: #e8e2d5;
+            --paper-text: #1c1917;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow-x: hidden;
+            padding: 10px;
+        }
+
+        /* Верхняя панель статуса */
+        .hud-bar {
+            width: 100%;
+            max-width: 1100px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--panel-bg);
+            border: 2px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 10px 18px;
+            margin-bottom: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.95rem;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+
+        .hud-badge {
+            background: #282e36;
+            padding: 5px 12px;
+            border-radius: 6px;
+            border: 1px solid #3c444d;
+        }
+
+        /* Основной макет игры */
+        .game-layout {
+            width: 100%;
+            max-width: 1100px;
+            display: grid;
+            grid-template-columns: 1fr 310px;
+            gap: 14px;
+            align-items: start;
+        }
+
+        @media (max-width: 880px) {
+            .game-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Игровое окно (Canvas) */
+        .canvas-wrapper {
+            position: relative;
+            width: 100%;
+            background: #0d0f12;
+            border: 3px solid var(--panel-border);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            aspect-ratio: 16 / 10;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Эффект вспышки фотоаппарата */
+        .camera-flash {
+            position: absolute;
+            inset: 0;
+            background: white;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.45s ease-out;
+        }
+
+        /* Реплика посетителя */
+        .dialogue-bubble {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.95);
+            color: #111;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.92rem;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            border: 2px solid #333;
+            max-width: 85%;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+        }
+        .dialogue-bubble.visible {
+            opacity: 1;
+        }
+
+        /* Кнопки действий под Canvas */
+        .action-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 12px;
+        }
+
+        .game-btn {
+            font-family: 'Inter', sans-serif;
+            font-weight: 800;
+            font-size: 0.95rem;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            transition: transform 0.1s, filter 0.15s, opacity 0.2s;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.4);
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .game-btn:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+        }
+
+        .game-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            filter: grayscale(0.5);
+        }
+
+        .btn-allow { background: linear-gradient(180deg, #3fb950, #238636); }
+        .btn-deny { background: linear-gradient(180deg, #f85149, #b62324); }
+        .btn-photo { background: linear-gradient(180deg, #58a6ff, #1f6feb); }
+        .btn-verify { background: linear-gradient(180deg, #e3b341, #9e6a03); width: 100%; justify-content: center; margin-top: 8px; }
+
+        /* Правая панель (Лист смены, Чек-лист, Телефон) */
+        .side-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .card {
+            background: var(--panel-bg);
+            border: 2px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+        }
+
+        .paper-card {
+            background: var(--paper-bg);
+            color: var(--paper-text);
+            border-color: #b5a992;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .card-title {
+            font-size: 0.85rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            padding-bottom: 4px;
+            border-bottom: 2px dashed rgba(0,0,0,0.2);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .card:not(.paper-card) .card-title {
+            border-bottom-color: var(--panel-border);
+            color: var(--text-muted);
+        }
+
+        /* Список смены */
+        .shift-list {
+            list-style: none;
+            font-size: 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .shift-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 6px;
+            background: rgba(0,0,0,0.06);
+            border-radius: 4px;
+        }
+
+        /* Чек-лист */
+        .checklist {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .check-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            background: rgba(255,255,255,0.6);
+            border: 1px solid #c2b7a1;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.82rem;
+            font-weight: 700;
+            transition: background 0.15s;
+        }
+        .check-item:hover {
+            background: #fff;
+        }
+        .check-box {
+            font-size: 1rem;
+        }
+
+        /* Телефон */
+        .phone-screen {
+            background: #0d1117;
+            color: #3fb950;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.3rem;
+            font-weight: 700;
+            text-align: center;
+            padding: 8px;
+            border-radius: 6px;
+            border: 2px solid #30363d;
+            margin-bottom: 8px;
+            letter-spacing: 3px;
+            min-height: 40px;
+        }
+        .phone-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 5px;
+        }
+        .phone-key {
+            background: #2d333b;
+            color: #fff;
+            border: 1px solid #444c56;
+            border-radius: 6px;
+            padding: 8px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .phone-key:hover { background: #373e47; }
+        .phone-key:active { background: #444c56; }
+        .phone-call { background: #238636; grid-column: span 2; }
+        .phone-clear { background: #b62324; }
+
+        /* Модальное окно / Сообщения */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            padding: 16px;
+        }
+        .modal-box {
+            background: var(--panel-bg);
+            border: 2px solid var(--panel-border);
+            border-radius: 16px;
+            padding: 24px;
+            max-width: 440px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.7);
+        }
+        .modal-box h2 {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+        }
+        .modal-box p {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            line-height: 1.5;
+            margin-bottom: 18px;
+        }
+        .hidden { display: none !important; }
+
+        /* Стили главного меню и выбора режимов */
+        .menu-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 10px;
+        }
+        .modes-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 14px;
+            margin-bottom: 16px;
+        }
+        .mode-card {
+            background: #282e36;
+            border: 2px solid #3c444d;
+            border-radius: 12px;
+            padding: 14px 10px;
+            cursor: pointer;
+            transition: transform 0.15s, border-color 0.15s, background 0.15s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-main);
+        }
+        .mode-card:hover {
+            transform: translateY(-3px);
+            background: #303741;
+        }
+        .mode-card.mode-normal:hover { border-color: #2f81f7; }
+        .mode-card.mode-hard:hover { border-color: #da3633; }
+        .mode-card.mode-impossible:hover { border-color: #8957e5; }
+        .mode-card.mode-infinite:hover { border-color: #f85149; }
+
+        .mode-icon {
+            width: 56px;
+            height: 56px;
+        }
+        .mode-title {
+            font-weight: 800;
+            font-size: 0.95rem;
+        }
+        .mode-sub {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .settings-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #282e36;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Верхняя панель HUD -->
+    <div class="hud-bar">
+        <div class="hud-badge"><span id="lbl-hud-mode">РЕЖИМ</span>: <span id="hud-mode" style="color:#d2a8ff;">ОБЫЧНЫЙ</span></div>
+        <div class="hud-badge"><span id="lbl-hud-shift">СМЕНА</span>: <span id="hud-shift" style="color:#58a6ff;">1 / 3</span></div>
+        <div class="hud-badge"><span id="lbl-hud-visitor">ПОСЕТИТЕЛЬ</span>: <span id="hud-visitor">0 / 3</span></div>
+        <div class="hud-badge"><span id="lbl-hud-status">СТАТУС</span>: <span id="hud-status" style="color:#e3b341;">ОЖИДАНИЕ</span></div>
+    </div>
+
+    <!-- Основной игровой макет -->
+    <div class="game-layout">
+        <div>
+            <!-- Окно с Canvas -->
+            <div class="canvas-wrapper">
+                <canvas id="gameCanvas"></canvas>
+                <div id="cameraFlash" class="camera-flash"></div>
+                <div id="dialogueBubble" class="dialogue-bubble">Привет! Вот моя ID-карта.</div>
+            </div>
+
+            <!-- Кнопки действий под Canvas -->
+            <div class="action-bar">
+                <button id="btnAllow" class="game-btn btn-allow" disabled>✅ Впустить</button>
+                <button id="btnDeny" class="game-btn btn-deny">🚫 Отклонить</button>
+                <button id="btnPhoto" class="game-btn btn-photo">📸 Сфоткать</button>
+            </div>
+        </div>
+
+        <!-- Правая панель: Список смены, Чек-лист, Телефон -->
+        <div class="side-panel">
+            <!-- Список на смену -->
+            <div class="card paper-card">
+                <div class="card-title">
+                    <span id="lbl-shift-roster">📋 Список на смену #<span id="list-shift-num">1</span></span>
+                </div>
+                <ul id="shiftList" class="shift-list"></ul>
+            </div>
+
+            <!-- Чек-лист проверки -->
+            <div class="card paper-card">
+                <div class="card-title"><span id="lbl-checklist">📝 Чек-лист проверки</span></div>
+                <div class="checklist">
+                    <div class="check-item" data-check="id">
+                        <span>Есть ID-карточка</span>
+                        <span id="chk-id" class="check-box">⬜</span>
+                    </div>
+                    <div class="check-item" data-check="today">
+                        <span>Должен прийти сегодня</span>
+                        <span id="chk-today" class="check-box">⬜</span>
+                    </div>
+                    <div class="check-item" data-check="normal">
+                        <span>Выглядит нормально</span>
+                        <span id="chk-normal" class="check-box">⬜</span>
+                    </div>
+                </div>
+                <button id="btnVerify" class="game-btn btn-verify" disabled>Проверено</button>
+            </div>
+
+            <!-- Телефон охраны (2809) -->
+            <div class="card">
+                <div class="card-title"><span id="lbl-phone-title">📞 Телефон охраны (2809)</span></div>
+                <div id="phoneScreen" class="phone-screen">_</div>
+                <div class="phone-grid">
+                    <button class="phone-key" data-key="1">1</button>
+                    <button class="phone-key" data-key="2">2</button>
+                    <button class="phone-key" data-key="3">3</button>
+                    <button class="phone-key" data-key="4">4</button>
+                    <button class="phone-key" data-key="5">5</button>
+                    <button class="phone-key" data-key="6">6</button>
+                    <button class="phone-key" data-key="7">7</button>
+                    <button class="phone-key" data-key="8">8</button>
+                    <button class="phone-key" data-key="9">9</button>
+                    <button class="phone-key phone-clear" id="phoneClear">C</button>
+                    <button class="phone-key" data-key="0">0</button>
+                    <button class="phone-key phone-call" id="phoneCall" style="grid-column: span 3; margin-top: 2px;">📞 ВЫЗОВ</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно (Меню / Выбор режима / Настройки / Конец смены / Провал) -->
+    <div id="modalOverlay" class="modal-overlay">
+        <!-- Главное меню -->
+        <div id="mainMenuBox" class="modal-box">
+            <h2>🛡️ КПП: Аномалии</h2>
+            <p>Проверяй документы, сверяй лица и не впускай подражателей внутрь сектора.</p>
+            <div class="menu-buttons">
+                <button id="btnMenuPlay" class="game-btn btn-allow" style="width:100%; justify-content:center;">▶ Играть</button>
+                <button id="btnMenuSettings" class="game-btn btn-photo" style="width:100%; justify-content:center;">⚙️ Настройки</button>
+            </div>
+        </div>
+
+        <!-- Выбор режима -->
+        <div id="modeSelectBox" class="modal-box hidden" style="max-width: 500px;">
+            <h2>Выбери режим игры</h2>
+            <div class="modes-grid">
+                <!-- Обычный режим -->
+                <button class="mode-card mode-normal" data-mode="normal">
+                    <svg class="mode-icon" viewBox="0 0 64 64">
+                        <circle cx="32" cy="32" r="28" fill="#2f81f7" stroke="#111" stroke-width="3"/>
+                        <circle cx="22" cy="24" r="4" fill="#111"/>
+                        <circle cx="42" cy="24" r="4" fill="#111"/>
+                        <path d="M16 36 Q32 54 48 36" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/>
+                    </svg>
+                    <span class="mode-title">Обычный</span>
+                    <span class="mode-sub">3 смены</span>
+                </button>
+
+                <!-- Сложный режим -->
+                <button class="mode-card mode-hard" data-mode="hard">
+                    <svg class="mode-icon" viewBox="0 0 64 64">
+                        <circle cx="32" cy="32" r="28" fill="#da3633" stroke="#111" stroke-width="3"/>
+                        <circle cx="22" cy="24" r="4" fill="#111"/>
+                        <circle cx="42" cy="24" r="4" fill="#111"/>
+                        <path d="M18 46 Q32 34 46 46" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/>
+                    </svg>
+                    <span class="mode-title">Сложный</span>
+                    <span class="mode-sub">6 смен</span>
+                </button>
+
+                <!-- Невозможный режим -->
+                <button class="mode-card mode-impossible" data-mode="impossible">
+                    <svg class="mode-icon" viewBox="0 0 64 64">
+                        <circle cx="32" cy="32" r="28" fill="#8957e5" stroke="#111" stroke-width="3"/>
+                        <path d="M15 18 L27 25" stroke="#111" stroke-width="3.5" stroke-linecap="round"/>
+                        <path d="M49 18 L37 25" stroke="#111" stroke-width="3.5" stroke-linecap="round"/>
+                        <circle cx="22" cy="26" r="3.5" fill="#fff"/>
+                        <circle cx="42" cy="26" r="3.5" fill="#fff"/>
+                        <ellipse cx="32" cy="43" rx="11" ry="10" fill="#111"/>
+                        <ellipse cx="32" cy="44" rx="7" ry="6" fill="#3a001e"/>
+                    </svg>
+                    <span class="mode-title">Невозможный</span>
+                    <span class="mode-sub">20 смен</span>
+                </button>
+
+                <!-- Бесконечный режим -->
+                <button class="mode-card mode-infinite" data-mode="infinite">
+                    <svg class="mode-icon" viewBox="0 0 64 64">
+                        <circle cx="32" cy="32" r="28" fill="#0d0f12" stroke="#444" stroke-width="3"/>
+                        <circle cx="22" cy="28" r="5" fill="#ff2222"/>
+                        <circle cx="42" cy="28" r="5" fill="#ff2222"/>
+                        <circle cx="22" cy="28" r="2" fill="#fff"/>
+                        <circle cx="42" cy="28" r="2" fill="#fff"/>
+                    </svg>
+                    <span class="mode-title">Бесконечный</span>
+                    <span class="mode-sub">∞ смен</span>
+                </button>
+            </div>
+            <button id="btnModeBack" class="phone-key" style="width:100%; padding:10px;">← Назад в меню</button>
+        </div>
+
+        <!-- Настройки -->
+        <div id="settingsBox" class="modal-box hidden">
+            <h2 id="lblSettingsTitle">⚙️ Настройки</h2>
+            <div class="settings-row">
+                <span id="lblLang">Язык / Language</span>
+                <select id="optLang" style="background:#161b22; color:#fff; border:1px solid #3c444d; border-radius:6px; padding:5px 8px; cursor:pointer; font-family:'Inter', sans-serif;">
+                    <option value="ru">Русский</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="de">Deutsch</option>
+                    <option value="fr">Français</option>
+                </select>
+            </div>
+            <div class="settings-row">
+                <span id="lblFlash">Вспышка камеры</span>
+                <input type="checkbox" id="optFlash" checked style="transform:scale(1.3); cursor:pointer;">
+            </div>
+            <div class="settings-row">
+                <span id="lblHints">Подсказки на HUD</span>
+                <input type="checkbox" id="optHints" checked style="transform:scale(1.3); cursor:pointer;">
+            </div>
+            <button id="btnSettingsBack" class="game-btn btn-photo" style="width:100%; justify-content:center; margin-top:12px;">Готово</button>
+        </div>
+
+        <!-- Системное окно (Победа / Провал / Следующая смена) -->
+        <div id="statusModalBox" class="modal-box hidden">
+            <h2 id="modalTitle">КПП: Проверка на Аномалии</h2>
+            <p id="modalText"></p>
+            <div class="menu-buttons">
+                <button id="modalBtn" class="game-btn btn-allow" style="width:100%; justify-content:center;">Продолжить</button>
+                <button id="modalMenuBtn" class="phone-key" style="width:100%; padding:10px;">В главное меню</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- КОНФИГУРАЦИЯ И ДАННЫЕ ---
+        const NAMES_POOL = [
+            "Алексей Г.", "Мария К.", "Иван П.", "Елена С.",
+            "Дмитрий В.", "Ольга М.", "Сергей Н.", "Анна Л.",
+            "Павел Т.", "Наталья Р.", "Виктор З.", "Кирилл Б."
+        ];
+
+        const GREETINGS = [
+            "Привет! Вот моя ID-карта.",
+            "Добрый день, я на смену.",
+            "Здравствуйте, откройте пожалуйста.",
+            "Хей, я в списке, проверьте.",
+            "Наконец-то дошёл. Вот документ."
+        ];
+
+        const ANOMALY_GREETINGS = [
+            "П-привет... я точно человек.",
+            "Открой дверь. Быстро.",
+            "Здравствуй. Я немного... устал сегодня.",
+            "Мне нужно внутрь. Очень нужно.",
+            "Не смотри на меня так, просто впусти."
+        ];
+
+        const GREETINGS_EN = [
+            "Hi! Here is my ID card.",
+            "Good day, reporting for duty.",
+            "Hello, please open up.",
+            "Hey, I'm on the roster, check it.",
+            "Finally made it. Here's my ID."
+        ];
+
+        const ANOMALY_GREETINGS_EN = [
+            "H-hi... I am definitely human.",
+            "Open the door. Now.",
+            "Hello. I'm a bit... tired today.",
+            "I need to get inside. Really need to.",
+            "Stop staring and just let me in."
+        ];
+
+        const SKIN_TONES = ["#f1c27d", "#e0ac69", "#c68642", "#ffdbac", "#8d5524"];
+        const HAIR_COLORS = ["#1a1a1a", "#4a2e1b", "#a67c52", "#6e2c1b", "#5c5c5c"];
+        const SHIRT_COLORS = ["#2b4c7e", "#3b6e4c", "#7e3b3b", "#5c4a7e", "#3f444c", "#8c6d3f"];
+
+        const GAME_MODES = {
+            normal: { name: "ОБЫЧНЫЙ", maxShifts: 3, anomalyChance: 0.42 },
+            hard: { name: "СЛОЖНЫЙ", maxShifts: 6, anomalyChance: 0.55 },
+            impossible: { name: "НЕВОЗМОЖНЫЙ", maxShifts: 20, anomalyChance: 0.68 },
+            infinite: { name: "БЕСКОНЕЧНЫЙ", maxShifts: Infinity, anomalyChance: 0.60 }
+        };
+
+        const I18N = {
+            ru: {
+                hudMode: "РЕЖИМ",
+                hudShift: "СМЕНА",
+                hudVisitor: "ПОСЕТИТЕЛЬ",
+                hudStatus: "СТАТУС",
+                stWait: "ОЖИДАНИЕ",
+                stCheck: "ПРОВЕРКА",
+                stVerified: "ПРОВЕРЕН",
+                stDenied: "ОТКЛОНЁН (ЗВОНИ 2809)",
+                rosterWait: "Ожидается",
+                rosterAllowed: "✅ Впущен",
+                rosterTaken: "🚨 Забран",
+                deniedReply: "Что?! Зачем вы меня отклоняете?!",
+                denyFirst: "Сначала нажмите «Отклонить», чтобы вызвать охрану.",
+                wrongNumber: "Неверный номер! Охрана отвечает на 2809.",
+                guardCall: "2809: «Сектор КПП, приняли! Группа захвата выдвигается.»",
+                guardArrive: "2809: «На месте. Забираем субъекта!»",
+                visitorGrab: "Посетитель: «Эй, отпустите меня!»",
+                shiftDoneTitle: "✅ Смена #{s} успешно завершена!",
+                shiftDoneText: "Отличная работа! Все посетители проверены, ни одна аномалия не проникла внутрь.",
+                nextShiftBtn: "Начать смену #{s}",
+                title: "🛡️ КПП: Аномалии",
+                subtitle: "Проверяй документы, сверяй лица и не впускай подражателей внутрь сектора.",
+                play: "▶ Играть",
+                settings: "⚙️ Настройки",
+                settingsTitle: "⚙️ Настройки",
+                langLabel: "Язык / Language",
+                flashLabel: "Вспышка камеры",
+                hintsLabel: "Подсказки на HUD",
+                done: "Готово",
+                chooseMode: "Выбери режим игры",
+                backMenu: "← Назад в меню",
+                toMainMenu: "В главное меню",
+                allow: "✅ Впустить",
+                deny: "🚫 Отклонить",
+                photo: "📸 Сфоткать",
+                verify: "Проверено",
+                shiftList: "📋 Список на смену #",
+                checklist: "📝 Чек-лист проверки",
+                chkId: "Есть ID-карточка",
+                chkToday: "Должен прийти сегодня",
+                chkNormal: "Выглядит нормально",
+                phoneTitle: "📞 Телефон охраны (2809)",
+                call: "📞 ВЫЗОВ",
+                idHeader: "ID-КАРТА СОТРУДНИКА",
+                idAccess: "ДОПУСК: СЕГОДНЯ",
+                noId: "ID-КАРТА ОТСУТСТВУЕТ",
+                photoTaken: "📸 СНИМОК СДЕЛАН",
+                modes: { normal: "Обычный", hard: "Сложный", impossible: "Невозможный", infinite: "Бесконечный" },
+                shifts: { s3: "3 смены", s6: "6 смен", s20: "20 смен", sInf: "∞ смен" }
+            },
+            en: {
+                hudMode: "MODE",
+                hudShift: "SHIFT",
+                hudVisitor: "VISITOR",
+                hudStatus: "STATUS",
+                stWait: "WAITING",
+                stCheck: "CHECKING",
+                stVerified: "VERIFIED",
+                stDenied: "DENIED (CALL 2809)",
+                rosterWait: "Pending",
+                rosterAllowed: "✅ Allowed",
+                rosterTaken: "🚨 Taken",
+                deniedReply: "What?! Why are you denying me?!",
+                denyFirst: "Press 'Deny' first to call security.",
+                wrongNumber: "Wrong number! Security answers on 2809.",
+                guardCall: "2809: 'Checkpoint sector, copy! Strike team inbound.'",
+                guardArrive: "2809: 'On site. Securing the subject!'",
+                visitorGrab: "Visitor: 'Hey, let go of me!'",
+                shiftDoneTitle: "✅ Shift #{s} Completed!",
+                shiftDoneText: "Great job! All visitors checked, no anomalies got inside.",
+                nextShiftBtn: "Start Shift #{s}",
+                title: "🛡️ Checkpoint: Anomalies",
+                subtitle: "Check IDs, compare faces, and don't let doppelgängers inside the sector.",
+                play: "▶ Play",
+                settings: "⚙️ Settings",
+                settingsTitle: "⚙️ Settings",
+                langLabel: "Language",
+                flashLabel: "Camera flash",
+                hintsLabel: "HUD hints",
+                done: "Done",
+                chooseMode: "Select game mode",
+                backMenu: "← Back to menu",
+                toMainMenu: "Main Menu",
+                allow: "✅ Allow",
+                deny: "🚫 Deny",
+                photo: "📸 Photo",
+                verify: "Verified",
+                shiftList: "📋 Shift Roster #",
+                checklist: "📝 Checklist",
+                chkId: "Has ID card",
+                chkToday: "Expected today",
+                chkNormal: "Looks normal",
+                phoneTitle: "📞 Security Phone (2809)",
+                call: "📞 CALL",
+                idHeader: "EMPLOYEE ID CARD",
+                idAccess: "ACCESS: TODAY",
+                noId: "NO ID CARD",
+                photoTaken: "📸 PHOTO TAKEN",
+                modes: { normal: "Normal", hard: "Hard", impossible: "Impossible", infinite: "Infinite" },
+                shifts: { s3: "3 shifts", s6: "6 shifts", s20: "20 shifts", sInf: "∞ shifts" }
+            },
+            es: {
+                hudMode: "MODO",
+                hudShift: "TURNO",
+                hudVisitor: "VISITANTE",
+                hudStatus: "ESTADO",
+                stWait: "ESPERANDO",
+                stCheck: "REVISANDO",
+                stVerified: "VERIFICADO",
+                stDenied: "RECHAZADO (2809)",
+                rosterWait: "Pendiente",
+                rosterAllowed: "✅ Permitido",
+                rosterTaken: "🚨 Llevado",
+                title: "🛡️ Control: Anomalías",
+                subtitle: "Revisa documentos, compara rostros y no dejes pasar impostores.",
+                play: "▶ Jugar",
+                settings: "⚙️ Ajustes",
+                settingsTitle: "⚙️ Ajustes",
+                langLabel: "Idioma",
+                flashLabel: "Flash de cámara",
+                hintsLabel: "Pistas HUD",
+                done: "Listo",
+                chooseMode: "Elige un modo",
+                backMenu: "← Volver al menú",
+                toMainMenu: "Menú principal",
+                allow: "✅ Permitir",
+                deny: "🚫 Rechazar",
+                photo: "📸 Foto",
+                verify: "Verificado",
+                shiftList: "📋 Lista de turno #",
+                checklist: "📝 Lista de control",
+                chkId: "Tiene tarjeta ID",
+                chkToday: "Esperado hoy",
+                chkNormal: "Se ve normal",
+                phoneTitle: "📞 Seguridad (2809)",
+                call: "📞 LLAMAR",
+                idHeader: "TARJETA DE ID",
+                idAccess: "ACCESO: HOY",
+                noId: "SIN TARJETA ID",
+                photoTaken: "📸 FOTO TOMADA",
+                modes: { normal: "Normal", hard: "Difícil", impossible: "Imposible", infinite: "Infinito" },
+                shifts: { s3: "3 turnos", s6: "6 turnos", s20: "20 turnos", sInf: "∞ turnos" }
+            },
+            de: {
+                hudMode: "MODUS",
+                hudShift: "SCHICHT",
+                hudVisitor: "BESUCHER",
+                hudStatus: "STATUS",
+                stWait: "WARTEN",
+                stCheck: "PRÜFUNG",
+                stVerified: "GEPRÜFT",
+                stDenied: "ABGELEHNT (2809)",
+                rosterWait: "Erwartet",
+                rosterAllowed: "✅ Eingelassen",
+                rosterTaken: "🚨 Abgeholt",
+                title: "🛡️ Kontrollpunkt: Anomalien",
+                subtitle: "Prüfe Ausweise, vergleiche Gesichter und lass keine Doppelgänger rein.",
+                play: "▶ Spielen",
+                settings: "⚙️ Einstellungen",
+                settingsTitle: "⚙️ Einstellungen",
+                langLabel: "Sprache",
+                flashLabel: "Kamerablitz",
+                hintsLabel: "HUD-Hinweise",
+                done: "Fertig",
+                chooseMode: "Spielmodus wählen",
+                backMenu: "← Zurück",
+                toMainMenu: "Hauptmenü",
+                allow: "✅ Einlassen",
+                deny: "🚫 Ablehnen",
+                photo: "📸 Foto",
+                verify: "Geprüft",
+                shiftList: "📋 Schichtliste #",
+                checklist: "📝 Checkliste",
+                chkId: "Hat ID-Karte",
+                chkToday: "Heute erwartet",
+                chkNormal: "Sieht normal aus",
+                phoneTitle: "📞 Sicherheit (2809)",
+                call: "📞 ANRUFEN",
+                idHeader: "MITARBEITERAUSWEIS",
+                idAccess: "ZUGANG: HEUTE",
+                noId: "KEIN AUSWEIS",
+                photoTaken: "📸 FOTO GEMACHT",
+                modes: { normal: "Normal", hard: "Schwer", impossible: "Unmöglich", infinite: "Endlos" },
+                shifts: { s3: "3 Schichten", s6: "6 Schichten", s20: "20 Schichten", sInf: "∞ Schichten" }
+            },
+            fr: {
+                hudMode: "MODE",
+                hudShift: "GARDE",
+                hudVisitor: "VISITEUR",
+                hudStatus: "STATUT",
+                stWait: "EN ATTENTE",
+                stCheck: "VÉRIFICATION",
+                stVerified: "VÉRIFIÉ",
+                stDenied: "REFUSÉ (2809)",
+                rosterWait: "Attendu",
+                rosterAllowed: "✅ Autorisé",
+                rosterTaken: "🚨 Emmené",
+                title: "🛡️ Contrôle : Anomalies",
+                subtitle: "Vérifie les badges, compare les visages et bloque les imposteurs.",
+                play: "▶ Jouer",
+                settings: "⚙️ Paramètres",
+                settingsTitle: "⚙️ Paramètres",
+                langLabel: "Langue",
+                flashLabel: "Flash caméra",
+                hintsLabel: "Indices HUD",
+                done: "OK",
+                chooseMode: "Choisir le mode",
+                backMenu: "← Retour",
+                toMainMenu: "Menu principal",
+                allow: "✅ Autoriser",
+                deny: "🚫 Refuser",
+                photo: "📸 Photo",
+                verify: "Vérifié",
+                shiftList: "📋 Liste de garde #",
+                checklist: "📝 Liste de contrôle",
+                chkId: "A un badge ID",
+                chkToday: "Attendu aujourd'hui",
+                chkNormal: "Semble normal",
+                phoneTitle: "📞 Sécurité (2809)",
+                call: "📞 APPELER",
+                idHeader: "BADGE EMPLOYÉ",
+                idAccess: "ACCÈS : AUJOURD'HUI",
+                noId: "SANS BADGE ID",
+                photoTaken: "📸 PHOTO PRISE",
+                modes: { normal: "Normal", hard: "Difficile", impossible: "Impossible", infinite: "Infini" },
+                shifts: { s3: "3 gardes", s6: "6 gardes", s20: "20 gardes", sInf: "∞ gardes" }
+            }
+        };
+
+        // Состояние игры
+        const state = {
+            lang: 'ru',
+            mode: 'normal',
+            maxShifts: 3,
+            shift: 1,
+            shiftRoster: [], // Кто должен прийти на смену (1, 2, 3...)
+            visitorQueue: [],
+            currentIndex: -1,
+            currentVisitor: null,
+            checks: { id: false, today: false, normal: false },
+            verified: false,
+            denied: false,
+            phoneInput: "",
+            photoFlashAlpha: 0,
+            visitorOffsetX: -1.5, // Для анимации входа
+            visitorTargetX: 0,
+            photoTaken: false,
+            isModalOpen: true,
+            flashEnabled: true,
+            // Новое: анимация 2809 и двери
+            guardEvent: null, // { active, phase, timer, guardX, isAnomaly }
+            doorOpen: 0,      // 0 = закрыта, 1 = открыта
+            sirenPhase: 0,
+            guardDialogue: ""
+        };
+
+        // DOM элементы
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const dialogueBubble = document.getElementById('dialogueBubble');
+        const cameraFlash = document.getElementById('cameraFlash');
+        const btnAllow = document.getElementById('btnAllow');
+        const btnDeny = document.getElementById('btnDeny');
+        const btnPhoto = document.getElementById('btnPhoto');
+        const btnVerify = document.getElementById('btnVerify');
+        const shiftListEl = document.getElementById('shiftList');
+        const phoneScreen = document.getElementById('phoneScreen');
+        const modalOverlay = document.getElementById('modalOverlay');
+        const mainMenuBox = document.getElementById('mainMenuBox');
+        const modeSelectBox = document.getElementById('modeSelectBox');
+        const settingsBox = document.getElementById('settingsBox');
+        const statusModalBox = document.getElementById('statusModalBox');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalText = document.getElementById('modalText');
+        const modalBtn = document.getElementById('modalBtn');
+        const modalMenuBtn = document.getElementById('modalMenuBtn');
+
+        // Вспомогательная функция случайного элемента
+        function randItem(arr) {
+            return arr[Math.floor(Math.random() * arr.length)];
+        }
+
+        // Адаптивный размер Canvas
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.max(1, rect.width * dpr);
+            canvas.height = Math.max(1, rect.height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // Генерация внешности
+        function generateAppearance() {
+            return {
+                skin: randItem(SKIN_TONES),
+                hair: randItem(HAIR_COLORS),
+                shirt: randItem(SHIRT_COLORS),
+                hairStyle: Math.floor(Math.random() * 3), // 0: короткие, 1: длинные, 2: ёжик
+                hasGlasses: Math.random() > 0.65,
+                eyeSize: 5
+            };
+        }
+
+        // Создание новой смены
+        function startShift(shiftNum) {
+            state.shift = shiftNum;
+            const cfg = GAME_MODES[state.mode];
+            state.maxShifts = cfg.maxShifts;
+            const rosterCount = Math.min(3 + Math.floor((shiftNum - 1) / 2), 6);
+            const shuffledNames = [...NAMES_POOL].sort(() => Math.random() - 0.5);
+            state.shiftRoster = shuffledNames.slice(0, rosterCount);
+
+            // Отрисовка списка смены
+            const t = I18N[state.lang] || I18N.ru;
+            document.getElementById('hud-mode').textContent = (t.modes[state.mode] || cfg.name).toUpperCase();
+            document.getElementById('hud-shift').textContent =
+                state.maxShifts === Infinity ? `${shiftNum} / ∞` : `${shiftNum} / ${state.maxShifts}`;
+            document.getElementById('list-shift-num').textContent = shiftNum;
+            shiftListEl.innerHTML = '';
+            state.shiftRoster.forEach((name, idx) => {
+                const li = document.createElement('li');
+                li.className = 'shift-item';
+                li.innerHTML = `<span><b>${idx + 1}.</b> ${name}</span><span>${t.rosterWait}</span>`;
+                shiftListEl.appendChild(li);
+            });
+
+            // Создаём очередь посетителей (смесь нормальных и расширенных аномалий)
+            state.visitorQueue = [];
+            state.shiftRoster.forEach((name) => {
+                const isAnomaly = Math.random() < cfg.anomalyChance;
+                const baseAppearance = generateAppearance();
+                let anomalyType = null;
+                let hasId = true;
+                let displayName = name;
+
+                if (isAnomaly) {
+                    const types = [
+                        'eyes', 'third_eye', 'no_eyes',
+                        'no_mouth', 'tooth_mouth', 'wide_smile',
+                        'skin', 'long_head',
+                        'no_id', 'wrong_name'
+                    ];
+                    anomalyType = randItem(types);
+                    if (anomalyType === 'no_id') hasId = false;
+                    if (anomalyType === 'wrong_name') {
+                        displayName = "Неизвестный #" + Math.floor(100 + Math.random() * 899);
+                    }
+                }
+
+                state.visitorQueue.push({
+                    name: displayName,
+                    rosterName: name,
+                    isAnomaly,
+                    anomalyType,
+                    hasId,
+                    idAppearance: baseAppearance,
+                    liveAppearance: JSON.parse(JSON.stringify(baseAppearance)),
+                    greeting: state.lang === 'en'
+                        ? (isAnomaly ? randItem(ANOMALY_GREETINGS_EN) : randItem(GREETINGS_EN))
+                        : (isAnomaly ? randItem(ANOMALY_GREETINGS) : randItem(GREETINGS)),
+                    idNumber: "ID-" + Math.floor(10000 + Math.random() * 89999)
+                });
+
+                // Применяем визуальную аномалию к живому человеку
+                const last = state.visitorQueue[state.visitorQueue.length - 1];
+                if (anomalyType === 'eyes') last.liveAppearance.eyeAnomaly = true;
+                else if (anomalyType === 'third_eye') last.liveAppearance.thirdEye = true;
+                else if (anomalyType === 'no_eyes') last.liveAppearance.noEyes = true;
+                else if (anomalyType === 'no_mouth') last.liveAppearance.noMouth = true;
+                else if (anomalyType === 'tooth_mouth') last.liveAppearance.toothMouth = true;
+                else if (anomalyType === 'wide_smile') last.liveAppearance.wideSmile = true;
+                else if (anomalyType === 'skin') last.liveAppearance.skin = randItem(["#789275", "#7e6e94", "#a3c4dc"]);
+                else if (anomalyType === 'long_head') last.liveAppearance.longHead = true;
+            });
+
+            state.currentIndex = -1;
+            nextVisitor();
+        }
+
+        // Следующий посетитель
+        function nextVisitor() {
+            state.currentIndex++;
+            if (state.currentIndex >= state.visitorQueue.length) {
+                const t = I18N[state.lang] || I18N.ru;
+                if (state.shift >= state.maxShifts) {
+                    showModal(
+                        `🏆 ${state.lang === 'en' ? 'VICTORY!' : 'ПОБЕДА!'}`,
+                        state.lang === 'en'
+                            ? `You completed all ${state.maxShifts} shifts and protected the checkpoint!`
+                            : `Ты успешно отработал все ${state.maxShifts} смен и защитил КПП от всех аномалий.`,
+                        t.chooseMode,
+                        () => showOverlayBox(modeSelectBox)
+                    );
+                } else {
+                    showModal(
+                        (t.shiftDoneTitle || "✅ Shift #{s} Completed!").replace("{s}", state.shift),
+                        t.shiftDoneText || "Great job! All visitors checked.",
+                        (t.nextShiftBtn || "Start Shift #{s}").replace("{s}", state.shift + 1),
+                        () => startShift(state.shift + 1)
+                    );
+                }
+                return;
+            }
+
+            state.currentVisitor = state.visitorQueue[state.currentIndex];
+            state.checks = { id: false, today: false, normal: false };
+            state.verified = false;
+            state.denied = false;
+            state.photoTaken = false;
+            state.phoneInput = "";
+            state.visitorOffsetX = -1.2;
+            state.visitorTargetX = 0;
+            state.guardEvent = null;
+            state.guardDialogue = "";
+
+            updateUI();
+
+            dialogueBubble.textContent = state.currentVisitor.greeting;
+            dialogueBubble.classList.add('visible');
+        }
+
+        // Обновление UI элементов
+        function updateUI() {
+            const t = I18N[state.lang] || I18N.ru;
+            document.getElementById('hud-visitor').textContent =
+                `${state.currentIndex + 1} / ${state.visitorQueue.length}`;
+
+            const statusEl = document.getElementById('hud-status');
+            if (state.denied) {
+                statusEl.textContent = t.stDenied;
+                statusEl.style.color = "#f85149";
+            } else if (state.verified) {
+                statusEl.textContent = t.stVerified;
+                statusEl.style.color = "#3fb950";
+            } else {
+                statusEl.textContent = t.stCheck;
+                statusEl.style.color = "#e3b341";
+            }
+
+            // Чекбоксы
+            ['id', 'today', 'normal'].forEach(key => {
+                document.getElementById(`chk-${key}`).textContent = state.checks[key] ? '✅' : '⬜';
+            });
+
+            const allChecked = state.checks.id && state.checks.today && state.checks.normal;
+            btnVerify.disabled = !allChecked || state.verified || state.denied;
+            btnAllow.disabled = !state.verified || state.denied;
+            btnDeny.disabled = state.denied;
+            phoneScreen.textContent = state.phoneInput || "_";
+        }
+
+        // Клик по пунктам чек-листа
+        document.querySelectorAll('.check-item').forEach(item => {
+            item.addEventListener('click', () => {
+                if (state.verified || state.denied || state.isModalOpen) return;
+                const key = item.dataset.check;
+                state.checks[key] = !state.checks[key];
+                updateUI();
+            });
+        });
+
+        // Кнопка "Проверено"
+        btnVerify.addEventListener('click', () => {
+            if (state.checks.id && state.checks.today && state.checks.normal && !state.denied) {
+                state.verified = true;
+                updateUI();
+            }
+        });
+
+        // Кнопка "Сфоткать"
+        btnPhoto.addEventListener('click', () => {
+            if (state.isModalOpen) return;
+            state.photoTaken = true;
+            if (state.flashEnabled) {
+                cameraFlash.style.opacity = '0.9';
+                setTimeout(() => { cameraFlash.style.opacity = '0'; }, 80);
+            }
+        });
+
+        // Кнопка "Впустить"
+        btnAllow.addEventListener('click', () => {
+            if (!state.verified || state.denied || state.isModalOpen || !state.currentVisitor) return;
+            const t = I18N[state.lang] || I18N.ru;
+            if (state.currentVisitor.isAnomaly) {
+                showModal(
+                    state.lang === 'en' ? "💀 SHIFT FAILED!" : "💀 СМЕНА ПРОВАЛЕНА!",
+                    state.lang === 'en'
+                        ? `You let an anomaly (${state.currentVisitor.rosterName}) inside the sector!`
+                        : `Вы впустили аномалию (${state.currentVisitor.rosterName}) внутрь сектора!`,
+                    state.lang === 'en' ? "Restart" : "Начать заново",
+                    () => startShift(1)
+                );
+            } else {
+                const li = shiftListEl.children[state.currentIndex];
+                if (li) li.lastElementChild.textContent = t.rosterAllowed;
+                nextVisitor();
+            }
+        });
+
+        // Кнопка "Отклонить"
+        btnDeny.addEventListener('click', () => {
+            if (state.denied || state.isModalOpen || !state.currentVisitor) return;
+            const t = I18N[state.lang] || I18N.ru;
+            state.denied = true;
+            dialogueBubble.textContent = t.deniedReply || I18N.en.deniedReply;
+            updateUI();
+        });
+
+        // Клавиатура телефона охраны
+        document.querySelectorAll('.phone-key[data-key]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (state.isModalOpen || state.phoneInput.length >= 6) return;
+                state.phoneInput += btn.dataset.key;
+                updateUI();
+            });
+        });
+
+        document.getElementById('phoneClear').addEventListener('click', () => {
+            if (state.isModalOpen) return;
+            state.phoneInput = "";
+            updateUI();
+        });
+
+        document.getElementById('phoneCall').addEventListener('click', () => {
+            if (state.isModalOpen || !state.currentVisitor || state.guardEvent) return;
+            const t = I18N[state.lang] || I18N.ru;
+            if (!state.denied) {
+                dialogueBubble.textContent = t.denyFirst || I18N.en.denyFirst;
+                return;
+            }
+            if (state.phoneInput === "2809") {
+                // Запускаем диалог с 2809 и анимацию забора посетителя
+                state.guardEvent = {
+                    active: true,
+                    phase: 'call', // call -> approach -> grab -> done
+                    timer: 0,
+                    guardX: 1.4,
+                    isAnomaly: state.currentVisitor.isAnomaly
+                };
+                state.guardDialogue = t.guardCall || I18N.en.guardCall;
+                dialogueBubble.textContent = state.guardDialogue;
+                btnAllow.disabled = true;
+                btnDeny.disabled = true;
+                btnVerify.disabled = true;
+            } else {
+                dialogueBubble.textContent = t.wrongNumber || I18N.en.wrongNumber;
+                state.phoneInput = "";
+                updateUI();
+            }
+        });
+
+        // Переключение окон внутри modalOverlay
+        function showOverlayBox(boxToShow) {
+            state.isModalOpen = true;
+            modalOverlay.classList.remove('hidden');
+            [mainMenuBox, modeSelectBox, settingsBox, statusModalBox].forEach(b => b.classList.add('hidden'));
+            boxToShow.classList.remove('hidden');
+        }
+
+        // Модальное окно статуса (Победа / Провал / Следующая смена)
+        function showModal(title, htmlText, btnText, onConfirm) {
+            modalTitle.textContent = title;
+            modalText.innerHTML = htmlText;
+            modalBtn.textContent = btnText;
+            showOverlayBox(statusModalBox);
+
+            modalBtn.onclick = () => {
+                if (onConfirm) {
+                    modalOverlay.classList.add('hidden');
+                    state.isModalOpen = false;
+                    onConfirm();
+                }
+            };
+        }
+
+        modalMenuBtn.addEventListener('click', () => showOverlayBox(mainMenuBox));
+        document.getElementById('btnMenuPlay').addEventListener('click', () => showOverlayBox(modeSelectBox));
+        document.getElementById('btnMenuSettings').addEventListener('click', () => showOverlayBox(settingsBox));
+        document.getElementById('btnModeBack').addEventListener('click', () => showOverlayBox(mainMenuBox));
+
+        function applyLanguage(lang) {
+            state.lang = lang;
+            const t = I18N[lang] || I18N.ru;
+            document.getElementById('lbl-hud-mode').textContent = t.hudMode;
+            document.getElementById('lbl-hud-shift').textContent = t.hudShift;
+            document.getElementById('lbl-hud-visitor').textContent = t.hudVisitor;
+            document.getElementById('lbl-hud-status').textContent = t.hudStatus;
+            document.getElementById('hud-mode').textContent = (t.modes[state.mode] || t.modes.normal).toUpperCase();
+            if (!state.currentVisitor) {
+                document.getElementById('hud-status').textContent = t.stWait;
+            }
+            document.querySelector('#mainMenuBox h2').textContent = t.title;
+            document.querySelector('#mainMenuBox p').textContent = t.subtitle;
+            document.getElementById('btnMenuPlay').textContent = t.play;
+            document.getElementById('btnMenuSettings').textContent = t.settings;
+            document.getElementById('lblSettingsTitle').textContent = t.settingsTitle;
+            document.getElementById('lblLang').textContent = t.langLabel;
+            document.getElementById('lblFlash').textContent = t.flashLabel;
+            document.getElementById('lblHints').textContent = t.hintsLabel;
+            document.getElementById('btnSettingsBack').textContent = t.done;
+            document.querySelector('#modeSelectBox h2').textContent = t.chooseMode;
+            document.getElementById('btnModeBack').textContent = t.backMenu;
+            modalMenuBtn.textContent = t.toMainMenu;
+            btnAllow.textContent = t.allow;
+            btnDeny.textContent = t.deny;
+            btnPhoto.textContent = t.photo;
+            btnVerify.textContent = t.verify;
+            document.getElementById('lbl-shift-roster').innerHTML = `${t.shiftList}<span id="list-shift-num">${state.shift}</span>`;
+            document.getElementById('lbl-checklist').textContent = t.checklist;
+            document.querySelectorAll('.check-item span')[0].textContent = t.chkId;
+            document.querySelectorAll('.check-item span')[2].textContent = t.chkToday;
+            document.querySelectorAll('.check-item span')[4].textContent = t.chkNormal;
+            document.getElementById('lbl-phone-title').textContent = t.phoneTitle;
+            document.getElementById('phoneCall').textContent = t.call;
+
+            const modeCards = document.querySelectorAll('.mode-card');
+            if (modeCards.length === 4) {
+                modeCards[0].querySelector('.mode-title').textContent = t.modes.normal;
+                modeCards[0].querySelector('.mode-sub').textContent = t.shifts.s3;
+                modeCards[1].querySelector('.mode-title').textContent = t.modes.hard;
+                modeCards[1].querySelector('.mode-sub').textContent = t.shifts.s6;
+                modeCards[2].querySelector('.mode-title').textContent = t.modes.impossible;
+                modeCards[2].querySelector('.mode-sub').textContent = t.shifts.s20;
+                modeCards[3].querySelector('.mode-title').textContent = t.modes.infinite;
+                modeCards[3].querySelector('.mode-sub').textContent = t.shifts.sInf;
+            }
+        }
+
+        document.getElementById('optLang').addEventListener('change', (e) => {
+            applyLanguage(e.target.value);
+        });
+
+        document.getElementById('btnSettingsBack').addEventListener('click', () => {
+            state.flashEnabled = document.getElementById('optFlash').checked;
+            applyLanguage(document.getElementById('optLang').value);
+            showOverlayBox(mainMenuBox);
+        });
+
+        document.querySelectorAll('.mode-card[data-mode]').forEach(card => {
+            card.addEventListener('click', () => {
+                state.mode = card.dataset.mode;
+                modalOverlay.classList.add('hidden');
+                state.isModalOpen = false;
+                startShift(1);
+            });
+        });
+
+        // --- ОТРИСОВКА НА CANVAS ---
+        function drawPerson(cx, cy, scale, app, isPhoto = false) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(scale, scale);
+
+            // Плечи / одежда
+            ctx.fillStyle = app.shirt;
+            ctx.beginPath();
+            ctx.roundRect(-55, 35, 110, 95, [42, 42, 0, 0]);
+            ctx.fill();
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Воротник и пуговицы (мелкие детали)
+            ctx.fillStyle = 'rgba(255,255,255,0.18)';
+            ctx.beginPath();
+            ctx.moveTo(-18, 36);
+            ctx.lineTo(0, 56);
+            ctx.lineTo(18, 36);
+            ctx.lineTo(12, 32);
+            ctx.lineTo(0, 44);
+            ctx.lineTo(-12, 32);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ddd';
+            ctx.beginPath();
+            ctx.arc(0, 66, 2.5, 0, Math.PI * 2);
+            ctx.arc(0, 82, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Шея и тень под подбородком
+            ctx.fillStyle = app.skin;
+            ctx.fillRect(-16, 15, 32, 26);
+            ctx.fillStyle = 'rgba(0,0,0,0.18)';
+            ctx.beginPath();
+            ctx.ellipse(0, 22, 17, 8, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Уши
+            ctx.fillStyle = app.skin;
+            ctx.beginPath();
+            ctx.ellipse(-40, -18, 7, 12, -0.1, 0, Math.PI * 2);
+            ctx.ellipse(40, -18, 7, 12, 0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Голова (вытянутая при аномалии longHead)
+            ctx.fillStyle = app.skin;
+            ctx.beginPath();
+            const headRx = (app.longHead && !isPhoto) ? 34 : 40;
+            const headRy = (app.longHead && !isPhoto) ? 62 : 48;
+            ctx.ellipse(0, -18, headRx, headRy, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Волосы
+            ctx.fillStyle = app.hair;
+            ctx.beginPath();
+            const hairOffsetY = (app.longHead && !isPhoto) ? -14 : 0;
+            if (app.hairStyle === 0) {
+                ctx.arc(0, -32 + hairOffsetY, 42, Math.PI, 0, false);
+                ctx.lineTo(42, -18 + hairOffsetY);
+                ctx.quadraticCurveTo(0, -45 + hairOffsetY, -42, -18 + hairOffsetY);
+            } else if (app.hairStyle === 1) {
+                ctx.arc(0, -30 + hairOffsetY, 44, Math.PI, 0, false);
+                ctx.lineTo(46, 35);
+                ctx.lineTo(-46, 35);
+            } else {
+                ctx.ellipse(0, -52 + hairOffsetY, 36, 18, 0, 0, Math.PI * 2);
+            }
+            ctx.fill();
+
+            // Брови
+            if (!(app.noEyes && !isPhoto)) {
+                ctx.strokeStyle = app.hair;
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(-24, -31);
+                ctx.quadraticCurveTo(-15, -35, -7, -30);
+                ctx.moveTo(7, -30);
+                ctx.quadraticCurveTo(15, -35, 24, -31);
+                ctx.stroke();
+            }
+
+            // Глаза
+            if (app.noEyes && !isPhoto) {
+                // Пустые глазницы / отсутствие глаз
+                ctx.fillStyle = '#141414';
+                ctx.beginPath();
+                ctx.ellipse(-15, -20, 9, 5, 0, 0, Math.PI * 2);
+                ctx.ellipse(15, -20, 9, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (app.eyeAnomaly && !isPhoto) {
+                // Аномальные красные/сдвинутые глаза
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(-16, -20, 9, 0, Math.PI * 2);
+                ctx.arc(16, -25, 12, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#ff2222';
+                ctx.beginPath();
+                ctx.arc(-16, -20, 3.5, 0, Math.PI * 2);
+                ctx.arc(16, -25, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Обычные глаза
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.ellipse(-15, -20, 8, 6, 0, 0, Math.PI * 2);
+                ctx.ellipse(15, -20, 8, 6, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#111';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.fillStyle = '#111';
+                ctx.beginPath();
+                ctx.arc(-15, -20, 3.5, 0, Math.PI * 2);
+                ctx.arc(15, -20, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+                // Блик в глазу
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(-16.5, -21.5, 1.3, 0, Math.PI * 2);
+                ctx.arc(13.5, -21.5, 1.3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Нос
+            if (!(app.noMouth && !isPhoto)) {
+                ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, -16);
+                ctx.lineTo(-3, -6);
+                ctx.lineTo(3, -5);
+                ctx.stroke();
+            }
+
+            // Третий глаз (аномалия)
+            if (app.thirdEye && !isPhoto) {
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.ellipse(0, -40, 8, 5, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#111';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.fillStyle = '#d91616';
+                ctx.beginPath();
+                ctx.arc(0, -40, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Очки
+            if (app.hasGlasses) {
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(-26, -29, 22, 16);
+                ctx.strokeRect(4, -29, 22, 16);
+                ctx.beginPath();
+                ctx.moveTo(-4, -21);
+                ctx.lineTo(4, -21);
+                ctx.stroke();
+            }
+
+            // Сбрасываем путь, чтобы не тянулись артефакты
+            ctx.beginPath();
+            // Рот
+            if (app.toothMouth && !isPhoto) {
+                ctx.fillStyle = '#1a0808';
+                ctx.beginPath();
+                ctx.ellipse(0, 6, 18, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#f5f5f5';
+                for (let tx = -12; tx <= 12; tx += 6) {
+                    ctx.beginPath();
+                    ctx.moveTo(tx - 2, -2);
+                    ctx.lineTo(tx, 6);
+                    ctx.lineTo(tx + 2, -2);
+                    ctx.fill();
+                }
+            } else if (app.wideSmile && !isPhoto) {
+                ctx.strokeStyle = '#111';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(0, -8, 30, 0.12 * Math.PI, 0.88 * Math.PI);
+                ctx.stroke();
+            } else if (!(app.noMouth && !isPhoto)) {
+                ctx.strokeStyle = '#2a1a1a';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(0, 0, 14, 0.2 * Math.PI, 0.8 * Math.PI);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        // Отрисовка оперативника 2809
+        function drawGuard(cx, cy, scale) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(scale, scale);
+
+            // Бронежилет / форма
+            ctx.fillStyle = '#1c2430';
+            ctx.strokeStyle = '#0d1117';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.roundRect(-52, 32, 104, 98, [34, 34, 0, 0]);
+            ctx.fill();
+            ctx.stroke();
+
+            // Нашивка 2809
+            ctx.fillStyle = '#d29922';
+            ctx.font = 'bold 13px JetBrains Mono, monospace';
+            ctx.fillText('2809', -18, 72);
+
+            // Голова в шлеме
+            ctx.fillStyle = '#161b22';
+            ctx.beginPath();
+            ctx.arc(0, -16, 42, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Визор
+            ctx.fillStyle = '#1f6feb';
+            ctx.beginPath();
+            ctx.roundRect(-28, -26, 56, 20, 8);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.4)';
+            ctx.fillRect(-20, -23, 24, 5);
+
+            ctx.restore();
+        }
+
+        function drawIDCard(w, h, visitor) {
+            const cardW = Math.min(240, w * 0.34);
+            const cardH = cardW * 0.62;
+            const x = w - cardW - 24;
+            const y = h - cardH - 22;
+
+            // Тень
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.beginPath();
+            ctx.roundRect(x + 5, y + 6, cardW, cardH, 10);
+            ctx.fill();
+
+            // Корпус ID-карты
+            ctx.fillStyle = '#f2f0e6';
+            ctx.strokeStyle = '#2b313a';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.roundRect(x, y, cardW, cardH, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            // Шапка карты
+            ctx.fillStyle = '#1f4e79';
+            ctx.beginPath();
+            ctx.roundRect(x, y, cardW, 28, [10, 10, 0, 0]);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 11px JetBrains Mono, monospace';
+            const t = I18N[state.lang] || I18N.ru;
+            ctx.fillText(t.idHeader, x + 12, y + 18);
+            // Фото на карте
+            const photoX = x + 12;
+            const photoY = y + 38;
+            const photoSize = cardH - 50;
+            ctx.fillStyle = '#d3d9e2';
+            ctx.fillRect(photoX, photoY, photoSize * 0.85, photoSize);
+            ctx.strokeStyle = '#444';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(photoX, photoY, photoSize * 0.85, photoSize);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(photoX, photoY, photoSize * 0.85, photoSize);
+            ctx.clip();
+            drawPerson(photoX + (photoSize * 0.85) / 2, photoY + photoSize * 0.56, photoSize / 120, visitor.idAppearance, true);
+            ctx.restore();
+
+            // Текст на карте
+            const tx = photoX + photoSize * 0.85 + 12;
+            ctx.fillStyle = '#111';
+            ctx.font = 'bold 12px Inter, sans-serif';
+            ctx.fillText(visitor.name, tx, photoY + 18);
+            ctx.fillStyle = '#444';
+            ctx.font = '11px JetBrains Mono, monospace';
+            ctx.fillText(visitor.idNumber, tx, photoY + 38);
+            ctx.fillStyle = '#1a7f37';
+            ctx.font = 'bold 10px Inter, sans-serif';
+            ctx.fillText(t.idAccess, tx, photoY + 60);
+        }
+
+        function render() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const w = rect.width;
+            const h = rect.height;
+
+            // Полная очистка буфера, чтобы справа не оставались следы прошлых кадров
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            // Обновление анимации 2809
+            if (state.guardEvent && state.guardEvent.active) {
+                const t = I18N[state.lang] || I18N.ru;
+                state.sirenPhase += 0.14;
+                state.guardEvent.timer += 1;
+                if (state.guardEvent.phase === 'call') {
+                    if (state.guardEvent.timer === 55) {
+                        state.guardDialogue = t.guardArrive || I18N.en.guardArrive;
+                        dialogueBubble.textContent = state.guardDialogue;
+                        state.guardEvent.phase = 'approach';
+                    }
+                } else if (state.guardEvent.phase === 'approach') {
+                    state.guardEvent.guardX += (0.12 - state.guardEvent.guardX) * 0.08;
+                    if (Math.abs(state.guardEvent.guardX - 0.12) < 0.03) {
+                        state.guardEvent.phase = 'grab';
+                        dialogueBubble.textContent = t.visitorGrab || I18N.en.visitorGrab;
+                    }
+                } else if (state.guardEvent.phase === 'grab') {
+                    state.guardEvent.guardX += 0.018;
+                    state.visitorOffsetX += 0.018;
+                    if (state.visitorOffsetX > 1.35) {
+                        const wasAnomaly = state.guardEvent.isAnomaly;
+                        state.guardEvent = null;
+                        if (wasAnomaly) {
+                            const li = shiftListEl.children[state.currentIndex];
+                            if (li) li.lastElementChild.textContent = t.rosterTaken;
+                            nextVisitor();
+                        } else {
+                            showModal(
+                                state.lang === 'en' ? "🚨 SHIFT OVER (ERROR)" : "🚨 СМЕНА ОКОНЧЕНА (ОШИБКА)",
+                                state.lang === 'en'
+                                    ? `You called security on a normal human (${state.currentVisitor.name}). Shift terminated!`
+                                    : `Вы вызвали охрану на обычного человека (${state.currentVisitor.name}). Смена прервана!`,
+                                state.lang === 'en' ? "Restart" : "Начать заново",
+                                () => startShift(1)
+                            );
+                        }
+                    }
+                }
+            } else {
+                // Плавная анимация подхода посетителя
+                state.visitorOffsetX += (state.visitorTargetX - state.visitorOffsetX) * 0.08;
+            }
+
+            // 1. Фон (стена за стеклом)
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, '#2a3038');
+            bgGrad.addColorStop(1, '#181c22');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Вертикальные панели стены
+            ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < w; i += 80) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i, h);
+                ctx.stroke();
+            }
+
+            // Стальная дверь КПП на заднем плане
+            const doorW = w * 0.28;
+            const doorH = h * 0.68;
+            const doorX = w * 0.08;
+            const doorY = h * 0.14;
+            ctx.fillStyle = '#1b2026';
+            ctx.strokeStyle = '#3c444d';
+            ctx.lineWidth = 4;
+            ctx.fillRect(doorX, doorY, doorW, doorH);
+            ctx.strokeRect(doorX, doorY, doorW, doorH);
+            // Ручка и полоса безопасности на двери
+            ctx.fillStyle = '#d29922';
+            ctx.fillRect(doorX + 6, doorY + doorH * 0.56, doorW - 12, 8);
+            ctx.fillStyle = '#8b949e';
+            ctx.fillRect(doorX + doorW - 22, doorY + doorH * 0.44, 10, 26);
+
+            // Индикатор над дверью (лампочка)
+            let lampColor = '#e3b341';
+            if (state.verified) lampColor = '#3fb950';
+            if (state.denied) lampColor = '#f85149';
+            if (state.guardEvent) {
+                lampColor = Math.sin(state.sirenPhase) > 0 ? '#f85149' : '#2f81f7';
+            }
+            ctx.fillStyle = lampColor;
+            ctx.beginPath();
+            ctx.arc(doorX + doorW / 2, doorY - 14, 7, 0, Math.PI * 2);
+            ctx.fill();
+            // Свечение лампочки
+            const lampGlow = ctx.createRadialGradient(
+                doorX + doorW / 2, doorY - 14, 2,
+                doorX + doorW / 2, doorY - 14, 42
+            );
+            lampGlow.addColorStop(0, lampColor + '99');
+            lampGlow.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = lampGlow;
+            ctx.beginPath();
+            ctx.arc(doorX + doorW / 2, doorY - 14, 42, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Свет от лампы сверху
+            const lightGrad = ctx.createRadialGradient(w * 0.42, 0, 20, w * 0.42, h * 0.4, h * 0.9);
+            lightGrad.addColorStop(0, 'rgba(255, 240, 200, 0.26)');
+            lightGrad.addColorStop(1, 'rgba(255, 240, 200, 0)');
+            ctx.fillStyle = lightGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Отсвет сирены 2809 на весь экран
+            if (state.guardEvent) {
+                ctx.fillStyle = Math.sin(state.sirenPhase) > 0
+                    ? 'rgba(248, 81, 73, 0.14)'
+                    : 'rgba(47, 129, 247, 0.14)';
+                ctx.fillRect(0, 0, w, h);
+            }
+
+            // 2. Посетитель
+            if (state.currentVisitor) {
+                const personX = w * 0.36 + state.visitorOffsetX * (w * 0.5);
+                const personY = h * 0.56;
+                drawPerson(personX, personY, Math.min(w, h) / 290, state.currentVisitor.liveAppearance, false);
+            }
+
+            // 2.5 Оперативник 2809 (во время забора нарушителя)
+            if (state.guardEvent && (state.guardEvent.phase === 'approach' || state.guardEvent.phase === 'grab')) {
+                const guardScreenX = w * 0.42 + state.guardEvent.guardX * (w * 0.5);
+                const guardScreenY = h * 0.55;
+                drawGuard(guardScreenX, guardScreenY, Math.min(w, h) / 270);
+            }
+
+            // 3. Рамка окна, переговорная решётка и стойка (перекрываем нижний край с запасом, чтобы не было щели)
+            ctx.fillStyle = '#14171c';
+            ctx.fillRect(0, h * 0.82, w, h * 0.22 + 4);
+            ctx.strokeStyle = '#3c444d';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, h * 0.82);
+            ctx.lineTo(w, h * 0.82);
+            ctx.stroke();
+
+            // Решётка переговорного устройства на стойке
+            ctx.strokeStyle = '#4c5664';
+            ctx.lineWidth = 2;
+            for (let gx = w * 0.31; gx <= w * 0.41; gx += 10) {
+                ctx.beginPath();
+                ctx.moveTo(gx, h * 0.86);
+                ctx.lineTo(gx, h * 0.94);
+                ctx.stroke();
+            }
+
+            // 4. ID-карточка (если она есть)
+            const t = I18N[state.lang] || I18N.ru;
+            if (state.currentVisitor && state.currentVisitor.hasId) {
+                drawIDCard(w, h, state.currentVisitor);
+            } else if (state.currentVisitor && !state.currentVisitor.hasId) {
+                ctx.fillStyle = 'rgba(218, 54, 51, 0.85)';
+                ctx.beginPath();
+                ctx.roundRect(w - 210, h - 75, 185, 45, 8);
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 13px Inter, sans-serif';
+                ctx.fillText(t.noId, w - 196, h - 48);
+            }
+
+            // 5. Надпись о фотофиксации
+            if (state.photoTaken) {
+                ctx.fillStyle = 'rgba(47, 129, 247, 0.9)';
+                ctx.beginPath();
+                ctx.roundRect(16, 16, 138, 30, 6);
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 12px JetBrains Mono, monospace';
+                ctx.fillText(t.photoTaken, 24, 35);
+            }
+
+            requestAnimationFrame(render);
+        }
+
+        // Запуск
+        window.onload = () => {
+            resizeCanvas();
+            applyLanguage('ru');
+            render();
+            showOverlayBox(mainMenuBox);
+        };
+    </script>
+</body>
+</html>
